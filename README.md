@@ -75,7 +75,8 @@ because a child process can't change your shell's environment. It affects the cu
 terminal only, so two terminals can point at two clusters.
 
 ```sh
-occ            # menu (fzf if installed, otherwise a numbered list)
+occ            # interactive menu: ↑/↓ or j/k, Enter, 1-9 to jump, q/Esc to quit
+               # (numbered list when there is no terminal, e.g. in scripts)
 occ prod-eu    # direct; a unique prefix is enough (occ prod-e)
 occ -          # back to the previous cluster
 occ -l         # list, * marks the active one

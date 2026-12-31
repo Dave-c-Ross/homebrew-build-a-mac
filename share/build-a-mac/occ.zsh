@@ -90,6 +90,73 @@ _occ_login() {
   _occ_use "$f"
 }
 
+# Draws the menu rows. Uses `names`, `files` (from occ) and `cur`, `w` (from
+# _occ_menu) through zsh's dynamic scoping.
+_occ_menu_draw() {
+  local i badge pad
+  local R=$'\e[0m' B=$'\e[1m' C=$'\e[36m' G=$'\e[32m' RD=$'\e[31m'
+  for i in {1..$#names}; do
+    badge=""
+    [[ ${KUBECONFIG%%:*} == "$files[i]" ]] && badge+="  ${G}● active${R}"
+    [[ -n ${_OCC_PROD[$names[i]]-} ]] && badge+="  ${B}${RD}⚠ PROD${R}"
+    pad=${(r:$w:)names[i]}
+    if (( i == cur )); then
+      print -r -- $'\e[2K'"${B}${C}  ❯ ${pad}${R}${badge}"
+    else
+      print -r -- $'\e[2K'"     ${pad}${badge}"
+    fi
+  done
+}
+
+# Interactive arrow-key menu. Reads `names` and `files` from occ (dynamic scope),
+# sets REPLY to the chosen index; returns 1 if cancelled.
+_occ_menu() {
+  emulate -L zsh
+  local n=$#names cur=1 w=0 i key k2 k3
+  local R=$'\e[0m' B=$'\e[1m' D=$'\e[2m' C=$'\e[36m'
+  local bar=${(l:30::─:)}
+  for i in {1..$n}; do
+    (( ${#names[i]} > w )) && w=${#names[i]}
+    [[ ${KUBECONFIG%%:*} == "$files[i]" ]] && cur=$i
+  done
+
+  print
+  print -r -- "  ${C}╭${bar}╮${R}"
+  print -r -- "  ${C}│${R}  ${B}OCC OpenShift Clusters CLI${R}  ${C}│${R}"
+  print -r -- "  ${C}╰${bar}╯${R}"
+  print -r -- "  ${D}↑/↓ move · enter select · 1-9 jump · q quit${R}"
+  print
+  {
+    print -n $'\e[?25l'
+    _occ_menu_draw
+    while true; do
+      read -rsk1 key || return 1
+      case $key in
+        $'\e')
+          read -rsk1 -t 0.05 k2 || return 1            # lone Esc: cancel
+          if [[ $k2 == '[' || $k2 == 'O' ]]; then
+            read -rsk1 -t 0.05 k3
+            while [[ $k3 == [0-9\;] ]]; do read -rsk1 -t 0.05 k3 || break; done
+            case $k3 in
+              A) (( cur = cur > 1 ? cur - 1 : n )) ;;
+              B) (( cur = cur < n ? cur + 1 : 1 )) ;;
+            esac
+          fi ;;
+        k) (( cur = cur > 1 ? cur - 1 : n )) ;;
+        j) (( cur = cur < n ? cur + 1 : 1 )) ;;
+        [1-9]) (( key <= n )) && cur=$key ;;
+        $'\n'|$'\r') REPLY=$cur; return 0 ;;
+        q|Q|$'\x03') return 1 ;;
+      esac
+      print -n "\e[${n}A"
+      _occ_menu_draw
+    done
+  } always {
+    # restore the cursor and erase the menu (blank + 3 box + hint + blank + rows)
+    print -n $'\e[?25h'"\e[$((n + 6))A"$'\e[J'
+  }
+}
+
 occ() {
   emulate -L zsh
   setopt null_glob
@@ -161,9 +228,9 @@ occ() {
       (( $#hits == 1 )) && target=$hits[1]
     fi
     [[ -n $target ]] || { print -u2 "occ: no unique cluster matching '$1' (try: occ -l)"; return 1; }
-  elif (( $+commands[fzf] )); then
-    choice=$(print -rl -- $names | fzf --height=40% --reverse --prompt='cluster> ') || return 1
-    target=${names[(ie)$choice]}
+  elif [[ -t 0 && -t 1 ]]; then
+    _occ_menu || return 1
+    target=$REPLY
   else
     for i in {1..$#names}; do
       mark=" "; [[ ${KUBECONFIG-} == "$files[i]" ]] && mark="*"
