@@ -26,6 +26,23 @@ scripts:
   # backup-notes:
   #   file: scripts/backup-notes.sh
 
+# Setup scripts: run, in this order, at the end of every `build-a-mac apply`
+# (after files and brew packages). Skip them on later runs with: apply --no-setup
+# Unlike `scripts:` they are not installed anywhere: they just run.
+# Use `inline` or `file` (a file needs a #! line). They run from this config's
+# directory, with the scripts above on PATH and $BUILD_A_MAC_CONFIG_DIR set.
+# A failing script stops apply. Keep them idempotent (safe to run twice).
+setup: {}
+#  macos-defaults:
+#    inline: |
+#      defaults write com.apple.finder AppleShowAllFiles -bool true
+#      killall Finder
+#  install-tools:
+#    file: setup/install-tools.sh
+#  with-bash:
+#    shell: bash        # inline only: zsh (default), bash or sh
+#    inline: echo "hello from bash"
+
 # `occ` (cluster picker). prompt: show the active cluster in the right prompt.
 occ:
   prompt: true

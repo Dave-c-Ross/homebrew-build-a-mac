@@ -47,6 +47,7 @@ See [`share/build-a-mac/config.example.yaml`](share/build-a-mac/config.example.y
 | `scripts: {name: {inline: ...}}` | executable `~/.local/share/build-a-mac/bin/name` |
 | `scripts: {name: {file: path}}` | copy of that file (relative to the config dir, absolute, or `~/`) |
 | `scripts.<name>.shell` | `zsh` (default), `bash` or `sh`, for `inline` only |
+| `setup: {name: {inline\|file}}` | scripts **run** at the end of `apply` (`apply --no-setup` skips), see below |
 | `brew: {formulae: [...], casks: [...]}` | installed if missing (`apply --no-brew` skips) |
 | `occ: {prompt: true\|false}` | show the active cluster in the prompt (default `true`) |
 | `clusters: {name: {server, namespace, prod}}` | metadata for `occ` (see below) |
@@ -64,8 +65,42 @@ Behavior:
 - Config values are written single-quoted, so `$HOME` inside an alias is expanded
   when you run the alias, not when it's generated.
 
-Commands: `init`, `apply [--no-brew]`, `doctor`, `version`, `help`.
+Commands: `init`, `apply [--no-brew] [--no-setup]`, `doctor`, `version`, `help`.
 Overrides: `BUILD_A_MAC_CONFIG`, `BUILD_A_MAC_DATA`, `ZSH_CUSTOM`.
+
+## Setup scripts (`setup:`)
+
+`scripts:` installs commands you call later; `setup:` entries are executed by
+`build-a-mac apply` itself, which suits one-off machine setup (macOS defaults,
+cloning repos, installing things that aren't in brew).
+
+```yaml
+setup:
+  macos-defaults:
+    inline: |
+      defaults write com.apple.finder AppleShowAllFiles -bool true
+      killall Finder
+  install-tools:
+    file: setup/install-tools.sh     # relative to the config dir; needs a #! line
+```
+
+```sh
+build-a-mac apply               # first run: files, brew packages, then setup scripts
+build-a-mac apply --no-setup    # later runs: skip them (--no-brew works alongside)
+```
+
+- **Order:** top to bottom as written in the YAML, after the files and brew packages
+  are in place. A script that fails stops `apply` with its exit code (everything
+  before it, including the generated files, is already applied).
+- **Validated first:** names, file existence, the `#!` line and inline syntax are
+  checked before anything is written or run.
+- **Environment:** they run from the config directory, with your `scripts:` on `PATH`
+  and `$BUILD_A_MAC_CONFIG_DIR` set. They keep your terminal's input, so `sudo` and
+  `read` prompts work.
+- **No state is kept:** `apply` runs them every time unless you pass `--no-setup`, so
+  write them to be safe to run twice. Config is trusted code that runs as you: only
+  use a config you wrote or reviewed.
+- `shell:` (`zsh` default, `bash`, `sh`) applies to `inline` only.
 
 ## `occ`: pick an OpenShift cluster
 
