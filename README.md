@@ -48,6 +48,8 @@ See [`share/build-a-mac/config.example.yaml`](share/build-a-mac/config.example.y
 | `scripts: {name: {file: path}}` | copy of that file (relative to the config dir, absolute, or `~/`) |
 | `scripts.<name>.shell` | `zsh` (default), `bash` or `sh`, for `inline` only |
 | `brew: {formulae: [...], casks: [...]}` | installed if missing (`apply --no-brew` skips) |
+| `occ: {prompt: true\|false}` | show the active cluster in the prompt (default `true`) |
+| `clusters: {name: {server, namespace, prod}}` | metadata for `occ` (see below) |
 
 Behavior:
 
@@ -64,6 +66,56 @@ Behavior:
 
 Commands: `init`, `apply [--no-brew]`, `doctor`, `version`, `help`.
 Overrides: `BUILD_A_MAC_CONFIG`, `BUILD_A_MAC_DATA`, `ZSH_CUSTOM`.
+
+## `occ`: pick an OpenShift cluster
+
+`build-a-mac apply` also defines an `occ` shell function that switches `KUBECONFIG`
+between the files `~/.kube/kubeconfig_<name>.yaml`. It is a function, not a script,
+because a child process can't change your shell's environment. It affects the current
+terminal only, so two terminals can point at two clusters.
+
+```sh
+occ            # menu (fzf if installed, otherwise a numbered list)
+occ prod-eu    # direct; a unique prefix is enough (occ prod-e)
+occ -          # back to the previous cluster
+occ -l         # list, * marks the active one
+occ -c         # show active KUBECONFIG
+occ -u         # unset KUBECONFIG
+```
+
+Tab completion works. It warns if a kubeconfig isn't `chmod 600` and shows
+`oc`/`kubectl config current-context` after switching. Change the directory with
+`OCC_KUBE_DIR`. Run `build-a-mac apply` after installing or upgrading to (re)generate it.
+
+### Cluster settings (`clusters:`)
+
+```yaml
+clusters:
+  dev:
+    server: https://api.dev.example.com:6443   # https only
+    namespace: my-project                      # selected after `occ login dev`
+  prod-eu:
+    server: https://api.prod-eu.example.com:6443
+    prod: true                                 # red prompt + warning when selected
+```
+
+The name is the `<name>` in `kubeconfig_<name>.yaml`. All keys are optional.
+
+- **Rebuild kubeconfigs after a reimage:** `occ login` lists the configured clusters
+  and whether a kubeconfig exists. `occ login dev` runs
+  `oc login --server=<server> --web` against `~/.kube/kubeconfig_dev.yaml` (created
+  `600`), selects the namespace, then switches to it. Extra arguments replace `--web`:
+  `occ login dev --token=...` (beware shell history). No credentials are stored in the YAML.
+- **`prod: true`:** the prompt indicator turns red/bold and `occ` prints a warning on switch.
+
+### Prompt indicator
+
+With `occ: {prompt: true}` (the default), the first prompt of each shell gets
+`⎈ <cluster>` appended on the right (`RPROMPT`), cyan, or bold red for `prod` clusters.
+Nothing is shown when `KUBECONFIG` is unset. If your theme manages its own prompt
+(e.g. powerlevel10k) set `prompt: false` and add `$(occ_prompt_info)` to your own prompt
+(needs `setopt prompt_subst`). The name is derived from the `KUBECONFIG` file name,
+so it always matches the shell's real state.
 
 ## Publishing
 

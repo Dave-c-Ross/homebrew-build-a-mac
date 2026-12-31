@@ -15,6 +15,7 @@ class BuildAMac < Formula
     inreplace "bin/build-a-mac", "@PKGSHARE@", pkgshare
     bin.install "bin/build-a-mac"
     pkgshare.install "share/build-a-mac/config.example.yaml"
+    pkgshare.install "share/build-a-mac/occ.zsh"
   end
 
   def caveats
@@ -45,5 +46,10 @@ class BuildAMac < Formula
     system bin/"build-a-mac", "apply", "--no-brew"
     assert_match "alias gs='git status'", (testpath/"omz/build-a-mac.zsh").read
     assert_equal "hi", shell_output(testpath/"data/bin/hi").strip
+
+    (testpath/"kube").mkpath
+    (testpath/"kube/kubeconfig_dev.yaml").write("")
+    out = shell_output("zsh -c 'source #{testpath}/omz/build-a-mac.zsh; OCC_KUBE_DIR=#{testpath}/kube occ -l'")
+    assert_match "dev", out
   end
 end

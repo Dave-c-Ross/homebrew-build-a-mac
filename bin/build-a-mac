@@ -3,7 +3,7 @@
 # scripts, brew packages) from a single YAML file.
 set -euo pipefail
 
-VERSION="0.1.0"
+VERSION="0.3.0"
 
 # Replaced by the Homebrew formula at install time; falls back to the
 # repo layout when run straight from a checkout.
@@ -113,7 +113,7 @@ cmd_apply() {
   # Never create the oh-my-zsh dir ourselves: its installer aborts if it exists.
   [[ -d "$ZSH_CUSTOM_DIR" ]] || die "$ZSH_CUSTOM_DIR not found; install oh-my-zsh first (or set ZSH_CUSTOM)"
 
-  check_keys . aliases env functions scripts brew
+  check_keys . aliases env functions scripts brew occ clusters
   expect_type .aliases   '!!map' "a mapping of name: command"
   expect_type .env       '!!map' "a mapping of NAME: value"
   expect_type .functions '!!map' "a mapping of name: body"
@@ -122,6 +122,9 @@ cmd_apply() {
   check_keys .brew formulae casks
   expect_type .brew.formulae '!!seq' "a list"
   expect_type .brew.casks    '!!seq' "a list"
+  expect_type .occ       '!!map' "a mapping with prompt"
+  check_keys .occ prompt
+  expect_type .clusters  '!!map' "a mapping of name: {server, namespace, prod}"
 
   STAGE="$(mktemp -d)"
   local zsh_out="$STAGE/$OMZ_FILE_NAME" bin_out="$STAGE/bin"
@@ -162,10 +165,54 @@ cmd_apply() {
     printf '\n%s() {\n%s\n}\n' "$k" "$v" >>"$zsh_out"
   done < <(yq -r '(.functions // {}) | keys | .[]' "$CONFIG_FILE")
 
+  # occ settings and cluster metadata, read by occ.zsh (kept in the file so the prompt
+  # never runs yq). Names pass valid_name, so unquoted array keys are safe.
+  local prompt re_url re_ns
+  re_url='^https://[A-Za-z0-9._~:/?#@!&*+,;=%-]+$'
+  re_ns='^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+  case "$(yq '.occ.prompt | tag' "$CONFIG_FILE")" in
+    '!!null') prompt=1 ;;
+    '!!bool') if [[ "$(yq -r '.occ.prompt' "$CONFIG_FILE")" == true ]]; then prompt=1; else prompt=0; fi ;;
+    *) die "'occ.prompt' must be true or false" ;;
+  esac
+  {
+    echo
+    echo "typeset -gA _OCC_SERVER _OCC_NS _OCC_PROD"
+    echo "_OCC_SERVER=(); _OCC_NS=(); _OCC_PROD=()"
+    echo "typeset -g _OCC_PROMPT=$prompt"
+  } >>"$zsh_out"
+  local base
+  while IFS= read -r k; do
+    [[ -n "$k" ]] || continue
+    valid_name "$k" || die "invalid cluster name: '$k'"
+    base=".clusters[\"$k\"]"
+    [[ "$(yq "$base | tag" "$CONFIG_FILE")" == "!!map" ]] || die "cluster '$k' must be a mapping"
+    check_keys "$base" server namespace prod
+    if [[ "$(yq "$base.server | tag" "$CONFIG_FILE")" != "!!null" ]]; then
+      v="$(scalar_at "$base.server")"
+      [[ "$v" =~ $re_url ]] || die "cluster '$k': server must be an https:// URL"
+      echo "_OCC_SERVER[$k]=$(sq "$v")" >>"$zsh_out"
+    fi
+    if [[ "$(yq "$base.namespace | tag" "$CONFIG_FILE")" != "!!null" ]]; then
+      v="$(scalar_at "$base.namespace")"
+      [[ "$v" =~ $re_ns ]] || die "cluster '$k': invalid namespace '$v'"
+      echo "_OCC_NS[$k]=$(sq "$v")" >>"$zsh_out"
+    fi
+    case "$(yq "$base.prod | tag" "$CONFIG_FILE")" in
+      '!!null') ;;
+      '!!bool') if [[ "$(yq -r "$base.prod" "$CONFIG_FILE")" == true ]]; then echo "_OCC_PROD[$k]=1" >>"$zsh_out"; fi ;;
+      *) die "cluster '$k': prod must be true or false" ;;
+    esac
+  done < <(yq -r '(.clusters // {}) | keys | .[]' "$CONFIG_FILE")
+
+  # occ: cluster picker. Must live in the shell itself, so it ships as a zsh function.
+  printf '\n' >>"$zsh_out"
+  cat "$SHARE_DIR/occ.zsh" >>"$zsh_out"
+
   zsh -n "$zsh_out" || die "generated zsh file has a syntax error (check aliases/env/functions)"
 
   # scripts
-  local base inline file shell
+  local inline file shell
   while IFS= read -r k; do
     [[ -n "$k" ]] || continue
     valid_name "$k" || die "invalid script name: '$k'"

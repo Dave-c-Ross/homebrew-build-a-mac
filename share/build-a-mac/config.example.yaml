@@ -26,6 +26,23 @@ scripts:
   # backup-notes:
   #   file: scripts/backup-notes.sh
 
+# `occ` (cluster picker). prompt: show the active cluster in the right prompt.
+occ:
+  prompt: true
+
+# Clusters known to `occ` (all keys optional; kubeconfigs live in ~/.kube/kubeconfig_<name>.yaml)
+#   server:    https URL used by `occ login <name>` to (re)create the kubeconfig after a reimage
+#   namespace: project selected after `occ login <name>`
+#   prod:      true -> red prompt indicator and a warning when you switch to it
+# No tokens or passwords here: `occ login` uses your browser (oc login --web).
+clusters: {}
+#  dev:
+#    server: https://api.dev.example.com:6443
+#    namespace: my-project
+#  prod-eu:
+#    server: https://api.prod-eu.example.com:6443
+#    prod: true
+
 # Packages installed with Homebrew if missing (skip with: apply --no-brew)
 brew:
   formulae: []
