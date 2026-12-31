@@ -15,18 +15,18 @@ You don't need the hash before you push, because the update takes two commits. T
   git push
 
   # 2. Create the tag on that commit and push it
-  git tag v0.3.1
-  git push origin v0.3.1
+  git tag v0.3.2
+  git push origin v0.3.2
 
   # 3. Now the tarball exists on GitHub, so compute its hash
-  curl -sL https://github.com/Dave-c-Ross/homebrew-build-a-mac/archive/refs/tags/v0.3.1.tar.gz | shasum -a 256
+  curl -sL https://github.com/Dave-c-Ross/homebrew-build-a-mac/archive/refs/tags/v0.3.2.tar.gz | shasum -a 256
   Then edit Formula/build-a-mac.rb:
 
-  url "https://github.com/Dave-c-Ross/homebrew-build-a-mac/archive/refs/tags/v0.3.1.tar.gz"
+  url "https://github.com/Dave-c-Ross/homebrew-build-a-mac/archive/refs/tags/v0.3.2.tar.gz"
   sha256 "<the hash from step 3>"
   # 4. Commit and push ONLY the formula change. Do not touch the tag.
   git add Formula/build-a-mac.rb
-  git commit -m "build-a-mac 0.3.0"
+  git commit -m "build-a-mac 0.3.2"
   git push
   ## On each Mac
 

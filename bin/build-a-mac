@@ -3,7 +3,7 @@
 # scripts, brew packages) from a single YAML file.
 set -euo pipefail
 
-VERSION="0.3.0"
+VERSION="0.3.2"
 
 # Replaced by the Homebrew formula at install time; falls back to the
 # repo layout when run straight from a checkout.
