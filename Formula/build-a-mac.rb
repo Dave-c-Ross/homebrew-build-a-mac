@@ -4,7 +4,7 @@ class BuildAMac < Formula
   # Replace OWNER, the tag and the sha256 when you publish a release
   # (see README.md, "Publishing").
   url "https://github.com/Dave-c-Ross/homebrew-build-a-mac/archive/refs/tags/v0.3.1.tar.gz"
-  sha256 "000b9af60020b6814709264f0e79ca19dde70cd125e1794fa343fddff735050f"
+  sha256 "60f9e6dc44b0941b899b5987ffb181655af4d5db92469de38d9d20ecc299f093"
   license "MIT"
   head "https://github.com/Dave-c-Ross/homebrew-build-a-mac.git", branch: "main"
 
