@@ -79,9 +79,10 @@ occ            # interactive menu: ↑/↓ or j/k, Enter, 1-9 to jump, q/Esc to 
                # (numbered list when there is no terminal, e.g. in scripts)
 occ prod-eu    # direct; a unique prefix is enough (occ prod-e)
 occ -          # back to the previous cluster
-occ -l         # list, * marks the active one
+occ -l         # list, ● marks the active one
 occ -c         # show active KUBECONFIG
 occ -u         # unset KUBECONFIG
+occ -h         # help
 ```
 
 Tab completion works. It warns if a kubeconfig isn't `chmod 600` and shows

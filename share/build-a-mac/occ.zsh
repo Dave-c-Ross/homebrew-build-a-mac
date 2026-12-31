@@ -7,14 +7,78 @@
 # written by `build-a-mac apply` into these arrays, keyed by cluster name.
 typeset -gA _OCC_SERVER _OCC_NS _OCC_PROD
 
+# --- output helpers -----------------------------------------------------------
+
+# Sets R B D C G RD Y (reset, bold, dim, cyan, green, red, yellow) in the caller's
+# scope (zsh dynamic scoping). Empty strings unless fd $1 (default 1) is a terminal,
+# so piped output stays free of escape codes.
+_occ_colors() {
+  R= B= D= C= G= RD= Y=
+  if [[ -t ${1:-1} ]]; then
+    R=$'\e[0m' B=$'\e[1m' D=$'\e[2m' C=$'\e[36m' G=$'\e[32m' RD=$'\e[31m' Y=$'\e[33m'
+  fi
+}
+
+_occ_err() {
+  local R B D C G RD Y
+  _occ_colors 2
+  print -u2 -r -- "${RD}✖ $*${R}"
+}
+
+_occ_warn() {
+  local R B D C G RD Y
+  _occ_colors 2
+  print -u2 -r -- "${Y}⚠ $*${R}"
+}
+
+_occ_banner() {
+  local R B D C G RD Y
+  _occ_colors
+  local bar=${(l:30::─:)}
+  print -r -- "  ${C}╭${bar}╮${R}"
+  print -r -- "  ${C}│${R}  ${B}OCC OpenShift Clusters CLI${R}  ${C}│${R}"
+  print -r -- "  ${C}╰${bar}╯${R}"
+}
+
+_occ_help() {
+  emulate -L zsh
+  local R B D C G RD Y
+  _occ_colors
+  local dir="${OCC_KUBE_DIR:-$HOME/.kube}"
+  _occ_banner
+  print
+  print -r -- "  ${B}Usage${R}"
+  print -r -- "    ${C}occ${R}                      interactive cluster menu"
+  print -r -- "    ${C}occ <name>${R}               switch to a cluster (a unique prefix is enough)"
+  print -r -- "    ${C}occ -${R}                    back to the previous cluster"
+  print -r -- "    ${C}occ -l${R}, ${C}--list${R}           list clusters (${G}●${R} = active)"
+  print -r -- "    ${C}occ -c${R}, ${C}--current${R}        show the active cluster"
+  print -r -- "    ${C}occ -u${R}, ${C}--unset${R}          unset KUBECONFIG"
+  print -r -- "    ${C}occ login${R} [name [args]]  create/refresh a kubeconfig from 'clusters:'"
+  print -r -- "    ${C}occ -h${R}, ${C}--help${R}           this help"
+  print
+  print -r -- "  ${B}Menu keys${R}"
+  print -r -- "    ↑/↓ or j/k move · enter select · 1-9 jump · q or esc quit"
+  print
+  print -r -- "  ${B}Clusters${R}"
+  print -r -- "    ${(D)dir}/kubeconfig_<name>.yaml   ${D}(OCC_KUBE_DIR changes the directory)${R}"
+  print -r -- "    ${D}KUBECONFIG is set in this terminal only.${R}"
+}
+
+# --- helpers ------------------------------------------------------------------
+
+_occ_name_of() {
+  local n=${1:t}
+  n=${n#kubeconfig_}
+  print -r -- ${n%.yaml}
+}
+
 _occ_names() {
   emulate -L zsh
   setopt null_glob
   local f n
   for f in "${OCC_KUBE_DIR:-$HOME/.kube}"/kubeconfig_*.yaml; do
-    n=${f:t}
-    n=${n#kubeconfig_}
-    n=${n%.yaml}
+    n=$(_occ_name_of $f)
     [[ -n $n ]] && print -r -- $n
   done
 }
@@ -36,25 +100,26 @@ occ_prompt_info() {
 
 _occ_use() {
   emulate -L zsh
+  local R B D C G RD Y
+  _occ_colors
   local f=$1 mode ctx n
-  [[ -f $f ]] || { print -u2 "occ: file not found: $f"; return 1; }
+  [[ -f $f ]] || { _occ_err "file not found: $f"; return 1; }
   mode=$(/usr/bin/stat -f %Lp "$f" 2>/dev/null)
-  [[ $mode == (600|400) ]] || print -u2 "occ: warning: $f has mode ${mode:-?} (it holds credentials); run: chmod 600 \"$f\""
+  [[ $mode == (600|400) ]] || _occ_warn "$f has mode ${mode:-?} (it holds credentials); run: chmod 600 \"$f\""
   if [[ -n ${KUBECONFIG-} && $KUBECONFIG != $f ]]; then
     typeset -g _OCC_PREV=$KUBECONFIG
   fi
   export KUBECONFIG=$f
-  print -r -- "KUBECONFIG=$f"
-  n=${f:t}
-  n=${n#kubeconfig_}
-  n=${n%.yaml}
-  [[ -n ${_OCC_PROD[$n]-} ]] && print -u2 "occ: WARNING: '$n' is a PRODUCTION cluster"
+  n=$(_occ_name_of $f)
   if (( $+commands[oc] )); then
     ctx=$(oc config current-context 2>/dev/null)
   elif (( $+commands[kubectl] )); then
     ctx=$(kubectl config current-context 2>/dev/null)
   fi
-  [[ -n $ctx ]] && print -r -- "context: $ctx"
+  print -r -- "  ${G}✔${R} Switched to ${B}${C}${n}${R}"
+  [[ -n ${_OCC_PROD[$n]-} ]] && print -r -- "    ${B}${RD}⚠ PRODUCTION cluster${R}"
+  [[ -n $ctx ]] && print -r -- "    ${D}context${R}  $ctx"
+  print -r -- "    ${D}config${R}   ${(D)f}"
   return 0
 }
 
@@ -62,39 +127,51 @@ _occ_use() {
 # Creates/refreshes kubeconfig_<name>.yaml using the server set under `clusters:`.
 _occ_login() {
   emulate -L zsh
+  local R B D C G RD Y
+  _occ_colors
   local dir="${OCC_KUBE_DIR:-$HOME/.kube}" name=${1-} f k server
   local -a args
+  local w=0
   if [[ -z $name ]]; then
     if (( ! $#_OCC_SERVER )); then
-      print -u2 "occ: no clusters defined; add a 'clusters:' section to your build-a-mac config and run: build-a-mac apply"
+      _occ_err "no clusters defined; add a 'clusters:' section to your build-a-mac config and run: build-a-mac apply"
       return 1
     fi
+    for k in ${(k)_OCC_SERVER}; do (( ${#k} > w )) && w=${#k}; done
+    print -r -- "  ${B}Configured clusters${R}  ${D}(occ login <name>)${R}"
     for k in ${(ko)_OCC_SERVER}; do
-      if [[ -f $dir/kubeconfig_$k.yaml ]]; then print -r -- "  $k  ($_OCC_SERVER[$k])"
-      else print -r -- "  $k  ($_OCC_SERVER[$k])  [no kubeconfig yet]"; fi
+      if [[ -f $dir/kubeconfig_$k.yaml ]]; then
+        print -r -- "  ${G}●${R} ${(r:$w:)k}  ${D}$_OCC_SERVER[$k]${R}"
+      else
+        print -r -- "  ${D}○ ${(r:$w:)k}  $_OCC_SERVER[$k]  (no kubeconfig yet)${R}"
+      fi
     done
     return 0
   fi
   shift
-  [[ $name =~ '^[A-Za-z0-9_][A-Za-z0-9_.-]*$' ]] || { print -u2 "occ: invalid cluster name"; return 1; }
+  [[ $name =~ '^[A-Za-z0-9_][A-Za-z0-9_.-]*$' ]] || { _occ_err "invalid cluster name"; return 1; }
   server=${_OCC_SERVER[$name]-}
-  [[ -n $server ]] || { print -u2 "occ: '$name' has no server in 'clusters:' (see: occ login)"; return 1; }
-  (( $+commands[oc] )) || { print -u2 "occ: oc not found in PATH"; return 1; }
+  [[ -n $server ]] || { _occ_err "'$name' has no server in 'clusters:' (see: occ login)"; return 1; }
+  (( $+commands[oc] )) || { _occ_err "oc not found in PATH"; return 1; }
   args=("$@")
   (( $#args )) || args=(--web)
   f="$dir/kubeconfig_$name.yaml"
   mkdir -p "$dir" || return 1
+  print -r -- "  ${D}Logging in to${R} ${B}$name${R} ${D}($server)${R}"
   # umask 077: the new kubeconfig is created readable by you only
   ( umask 077; KUBECONFIG=$f oc login --server="$server" "${args[@]}" ) || return 1
-  [[ -n ${_OCC_NS[$name]-} ]] && { KUBECONFIG=$f oc project "$_OCC_NS[$name]" >/dev/null || print -u2 "occ: could not select project '$_OCC_NS[$name]'"; }
+  [[ -n ${_OCC_NS[$name]-} ]] && { KUBECONFIG=$f oc project "$_OCC_NS[$name]" >/dev/null || _occ_warn "could not select project '$_OCC_NS[$name]'"; }
   _occ_use "$f"
 }
+
+# --- interactive menu ---------------------------------------------------------
 
 # Draws the menu rows. Uses `names`, `files` (from occ) and `cur`, `w` (from
 # _occ_menu) through zsh's dynamic scoping.
 _occ_menu_draw() {
   local i badge pad
-  local R=$'\e[0m' B=$'\e[1m' C=$'\e[36m' G=$'\e[32m' RD=$'\e[31m'
+  local R B D C G RD Y
+  _occ_colors
   for i in {1..$#names}; do
     badge=""
     [[ ${KUBECONFIG%%:*} == "$files[i]" ]] && badge+="  ${G}● active${R}"
@@ -113,18 +190,17 @@ _occ_menu_draw() {
 _occ_menu() {
   emulate -L zsh
   local n=$#names cur=1 w=0 i key k2 k3
-  local R=$'\e[0m' B=$'\e[1m' D=$'\e[2m' C=$'\e[36m'
-  local bar=${(l:30::─:)}
+  local R B D C G RD Y
+  _occ_colors
   for i in {1..$n}; do
     (( ${#names[i]} > w )) && w=${#names[i]}
     [[ ${KUBECONFIG%%:*} == "$files[i]" ]] && cur=$i
   done
 
   print
-  print -r -- "  ${C}╭${bar}╮${R}"
-  print -r -- "  ${C}│${R}  ${B}OCC OpenShift Clusters CLI${R}  ${C}│${R}"
-  print -r -- "  ${C}╰${bar}╯${R}"
+  _occ_banner
   print -r -- "  ${D}↑/↓ move · enter select · 1-9 jump · q quit${R}"
+  print -r -- "  ${D}occ <name> · occ - · occ -l · occ login · ${R}${C}occ -h${R}${D} for help${R}"
   print
   {
     print -n $'\e[?25l'
@@ -152,21 +228,23 @@ _occ_menu() {
       _occ_menu_draw
     done
   } always {
-    # restore the cursor and erase the menu (blank + 3 box + hint + blank + rows)
-    print -n $'\e[?25h'"\e[$((n + 6))A"$'\e[J'
+    # restore the cursor and erase the menu (blank + 3 box + 2 hints + blank + rows)
+    print -n $'\e[?25h'"\e[$((n + 7))A"$'\e[J'
   }
 }
+
+# --- main command -------------------------------------------------------------
 
 occ() {
   emulate -L zsh
   setopt null_glob
+  local R B D C G RD Y
+  _occ_colors
   local dir="${OCC_KUBE_DIR:-$HOME/.kube}"
   local -a names files hits
   local f n i target choice mark
   for f in "$dir"/kubeconfig_*.yaml; do
-    n=${f:t}
-    n=${n#kubeconfig_}
-    n=${n%.yaml}
+    n=$(_occ_name_of $f)
     [[ -n $n ]] || continue
     names+=($n)
     files+=($f)
@@ -174,24 +252,23 @@ occ() {
 
   case "${1-}" in
     -h|--help)
-      print -r -- "usage: occ [name]    pick a cluster (menu if no name; unique prefix is enough)"
-      print -r -- "       occ -l        list clusters (* = active)"
-      print -r -- "       occ -         switch back to the previous cluster"
-      print -r -- "       occ -c        show the active KUBECONFIG"
-      print -r -- "       occ -u        unset KUBECONFIG"
-      print -r -- "       occ login [name [oc login args]]"
-      print -r -- "                     create/refresh a kubeconfig from the 'clusters:' config"
-      print -r -- "clusters: $dir/kubeconfig_<name>.yaml   (override dir with OCC_KUBE_DIR)"
+      _occ_help
       return 0 ;;
     -c|--current)
-      if [[ -n ${KUBECONFIG-} ]]; then print -r -- "KUBECONFIG=$KUBECONFIG"; else print "KUBECONFIG is not set"; fi
+      if [[ -n ${KUBECONFIG-} ]]; then
+        n=$(_occ_name_of ${KUBECONFIG%%:*})
+        print -r -- "  ${B}${C}⎈ ${n}${R}${${_OCC_PROD[$n]-}:+  ${B}${RD}⚠ PROD${R}}"
+        print -r -- "    ${D}config${R}  ${(D)KUBECONFIG}"
+      else
+        print -r -- "  ${D}KUBECONFIG is not set${R}"
+      fi
       return 0 ;;
     -u|--unset)
       unset KUBECONFIG
-      print "KUBECONFIG unset"
+      print -r -- "  ${G}✔${R} KUBECONFIG unset"
       return 0 ;;
     -)
-      [[ -n ${_OCC_PREV-} ]] || { print -u2 "occ: no previous cluster"; return 1; }
+      [[ -n ${_OCC_PREV-} ]] || { _occ_err "no previous cluster"; return 1; }
       _occ_use "$_OCC_PREV"
       return ;;
     login)
@@ -201,19 +278,19 @@ occ() {
   esac
 
   if (( ! $#names )); then
-    print -u2 "occ: no kubeconfig found matching $dir/kubeconfig_*.yaml (try: occ login)"
+    _occ_err "no kubeconfig found matching ${(D)dir}/kubeconfig_*.yaml (try: occ login, or occ -h)"
     return 1
   fi
 
   case "${1-}" in
     -l|--list)
       for i in {1..$#names}; do
-        mark=" "; [[ ${KUBECONFIG-} == "$files[i]" ]] && mark="*"
-        print -r -- "$mark $names[i]"
+        if [[ ${KUBECONFIG-} == "$files[i]" ]]; then mark="${G}●${R}"; else mark=" "; fi
+        print -r -- "  $mark ${names[i]}${${_OCC_PROD[$names[i]]-}:+  ${B}${RD}⚠ PROD${R}}"
       done
       return 0 ;;
     -*)
-      print -u2 "occ: unknown option: $1 (see occ --help)"
+      _occ_err "unknown option: $1 (see: occ -h)"
       return 1 ;;
   esac
 
@@ -227,7 +304,7 @@ occ() {
       done
       (( $#hits == 1 )) && target=$hits[1]
     fi
-    [[ -n $target ]] || { print -u2 "occ: no unique cluster matching '$1' (try: occ -l)"; return 1; }
+    [[ -n $target ]] || { _occ_err "no unique cluster matching '$1' (try: occ -l)"; return 1; }
   elif [[ -t 0 && -t 1 ]]; then
     _occ_menu || return 1
     target=$REPLY
@@ -237,7 +314,7 @@ occ() {
       print -r -- "$mark $i) $names[i]"
     done
     read -r "choice?Select cluster [1-$#names]: " || return 1
-    [[ $choice == <-> ]] && (( choice >= 1 && choice <= $#names )) || { print -u2 "occ: invalid selection"; return 1; }
+    [[ $choice == <-> ]] && (( choice >= 1 && choice <= $#names )) || { _occ_err "invalid selection"; return 1; }
     target=$choice
   fi
 
