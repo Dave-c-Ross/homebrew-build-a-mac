@@ -1,0 +1,35 @@
+# build-a-mac config. Apply with: build-a-mac apply
+# Everything is optional. Unknown keys are rejected to catch typos.
+
+# Shell aliases (written to $ZSH_CUSTOM/build-a-mac.zsh, auto-loaded by oh-my-zsh)
+aliases:
+  ll: "ls -lAh"
+  gs: "git status -sb"
+
+# Environment variables exported in every zsh session
+env:
+  EDITOR: "vim"
+
+# Shell functions (use these instead of scripts when you need to `cd` or
+# change the current shell)
+functions:
+  mkcd: |
+    mkdir -p "$1" && cd "$1"
+
+# Scripts installed into ~/.local/share/build-a-mac/bin (added to PATH).
+# Use either `inline` or `file` (relative to this config's directory, or
+# absolute, or ~/...). `shell` is zsh (default), bash or sh; inline only.
+scripts:
+  hello:
+    inline: |
+      echo "Hello from build-a-mac, $USER"
+  # backup-notes:
+  #   file: scripts/backup-notes.sh
+
+# Packages installed with Homebrew if missing (skip with: apply --no-brew)
+brew:
+  formulae: []
+  #  - git
+  #  - jq
+  casks: []
+  #  - iterm2
