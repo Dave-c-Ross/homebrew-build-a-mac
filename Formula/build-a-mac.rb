@@ -1,12 +1,12 @@
 class BuildAMac < Formula
   desc "Rebuild a Mac from one YAML file: oh-my-zsh aliases, env, scripts, brew packages"
-  homepage "https://github.com/OWNER/homebrew-build-a-mac"
+  homepage "https://github.com/Dave-c-Ross/homebrew-build-a-mac"
   # Replace OWNER, the tag and the sha256 when you publish a release
   # (see README.md, "Publishing").
-  url "https://github.com/OWNER/homebrew-build-a-mac/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  url "https://github.com/Dave-c-Ross/homebrew-build-a-mac/archive/refs/tags/v0.1.0.tar.gz"
+  sha256 "75268010b059c35c856d3069d97d07fe75a1e5ead87de4ee419df93b74b9ce50"
   license "MIT"
-  head "https://github.com/OWNER/homebrew-build-a-mac.git", branch: "main"
+  head "https://github.com/Dave-c-Ross/homebrew-build-a-mac.git", branch: "main"
 
   depends_on :macos
   depends_on "yq"
